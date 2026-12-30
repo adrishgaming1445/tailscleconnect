@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -e
+
+echo "=== 1. Installing OpenSSH & Tailscale ==="
+sudo apt-get update -y
+sudo apt-get install -y openssh-server curl
+
+if ! command -v tailscale &> /dev/null; then
+    curl -fsSL https://tailscale.com | sh
+fi
+
+echo "=== 2. Fixing /run/sshd Privilege Directory ==="
+sudo mkdir -p /run/sshd
+sudo chmod 0755 /run/sshd
+echo "d /run/sshd 0755 root root" | sudo tee /etc/tmpfiles.d/sshd.conf > /dev/null
+
+echo "=== 3. Enabling Root & Password Login ==="
+sudo mkdir -p /etc/ssh/sshd_config.d
+cat << 'EOF' | sudo tee /etc/ssh/sshd_config.d/01-allow-root.conf > /dev/null
+PermitRootLogin yes
+PasswordAuthentication yes
+KbdInteractiveAuthentication yes
+EOF
+
+echo "=== 4. Setting Root Password ==="
+echo "Enter a new password for root:"
+sudo passwd root
+
+echo "=== 5. Restarting SSH Service ==="
+sudo sshd -t
+if command -v systemctl &> /dev/null && pidof systemd &> /dev/null; then
+    sudo systemctl reset-failed ssh || true
+    sudo systemctl enable --now ssh
+    sudo systemctl restart ssh
+else
+    sudo service ssh restart || (sudo pkill sshd || true && sudo /usr/sbin/sshd)
+fi
+
+echo "=== 6. Connecting Tailscale ==="
+sudo tailscale up
+
+echo ""
+echo "=========================================="
+echo " Setup Complete! Connect in Termius with:"
+echo " IP:       $(tailscale ip -4)"
+echo " Port:     22"
+echo " Username: root"
+echo "=========================================="
